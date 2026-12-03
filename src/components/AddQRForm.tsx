@@ -336,7 +336,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
               <input
                 ref={mp3InputRef}
                 type="file"
-                accept=".mp3,audio/mpeg"
+                accept="audio/*,.mp3,*/*"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
