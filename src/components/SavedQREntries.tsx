@@ -103,7 +103,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
         <div className="space-y-4">
           {entries.map((entry, index) => {
             const isFullyCompleted = entry.updated && entry.verified;
-            const qrImageUrl = getQrImageUrl(entry.qr_image_path);
+            const qrImageUrl = entry.qr_image_path ? getQrImageUrl(entry.qr_image_path) : null;
 
             return (
               <div
@@ -117,25 +117,31 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                     <span className="text-xs font-mono font-semibold text-slate-400 w-7">
                       #{String(entries.length - index).padStart(2, '0')}
                     </span>
-                    <a
-                      href={qrImageUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Click to view full-size QR image"
-                      className="block w-24 h-24 rounded-lg border border-slate-200 bg-white p-1 overflow-hidden hover:border-slate-400"
-                    >
-                      <img
-                        src={qrImageUrl}
-                        alt={`QR for ${entry.heading}`}
-                        className="w-full h-full object-contain"
-                      />
-                    </a>
+                    {qrImageUrl ? (
+                      <a
+                        href={qrImageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Click to view full-size QR image"
+                        className="block w-24 h-24 rounded-lg border border-slate-200 bg-white p-1 overflow-hidden hover:border-slate-400"
+                      >
+                        <img
+                          src={qrImageUrl}
+                          alt={`QR for ${entry.heading || 'entry'}`}
+                          className="w-full h-full object-contain"
+                        />
+                      </a>
+                    ) : (
+                      <div className="w-24 h-24 rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-xs text-slate-400 text-center p-2">
+                        No QR Image
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-base font-semibold text-slate-900 break-words">
-                        {entry.heading}
+                        {entry.heading || <span className="text-slate-400 italic">No Heading</span>}
                       </h3>
                       {isFullyCompleted ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-emerald-700 bg-emerald-100 rounded-full">
@@ -150,20 +156,22 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                       )}
                     </div>
 
-                    <div className="text-sm">
-                      <span className="text-xs font-medium uppercase tracking-wider text-slate-400 block">
-                        Original QR URL
-                      </span>
-                      <a
-                        href={entry.existing_qr_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 hover:underline break-all font-mono text-xs sm:text-sm"
-                      >
-                        {entry.existing_qr_url}
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                      </a>
-                    </div>
+                    {entry.existing_qr_url && (
+                      <div className="text-sm">
+                        <span className="text-xs font-medium uppercase tracking-wider text-slate-400 block">
+                          Original QR URL
+                        </span>
+                        <a
+                          href={entry.existing_qr_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 hover:underline break-all font-mono text-xs sm:text-sm"
+                        >
+                          {entry.existing_qr_url}
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        </a>
+                      </div>
+                    )}
 
                     <div className="pt-1">
                       {entry.content_type === 'audio' && entry.mp3_file_path ? (
@@ -196,7 +204,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                         <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 break-all">
                             <Video className="w-4 h-4 text-red-600 shrink-0" />
-                            <span>Video: {entry.youtube_url}</span>
+                            <span>YouTube: {entry.youtube_url}</span>
                           </div>
 
                           <a

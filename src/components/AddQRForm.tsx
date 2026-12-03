@@ -97,40 +97,21 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
-
-    if (!qrFile) {
-      setErrorMsg('Please paste or upload a QR Code image.');
-      return;
-    }
-    if (!existingQrUrl.trim()) {
-      setErrorMsg('Please enter the Existing QR Link.');
-      return;
-    }
-    if (!heading.trim()) {
-      setErrorMsg('Please enter the Heading / Title.');
-      return;
-    }
-    if (contentType === 'audio' && !mp3File) {
-      setErrorMsg('Please upload an MP3 audio file.');
-      return;
-    }
-    if (contentType === 'youtube' && !youtubeUrl.trim()) {
-      setErrorMsg('Please enter the Video Video URL.');
-      return;
-    }
-
     setIsSubmitting(true);
 
     try {
       const uniquePrefix = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
 
-      const qrExt = qrFile.name.split('.').pop() || 'png';
-      const qrStoragePath = `${uniquePrefix}-qr.${qrExt}`;
-      const { error: qrUploadError } = await supabase.storage
-        .from('qr-images')
-        .upload(qrStoragePath, qrFile, { contentType: qrFile.type });
+      let qrStoragePath: string | null = null;
+      if (qrFile) {
+        const qrExt = qrFile.name.split('.').pop() || 'png';
+        qrStoragePath = `${uniquePrefix}-qr.${qrExt}`;
+        const { error: qrUploadError } = await supabase.storage
+          .from('qr-images')
+          .upload(qrStoragePath, qrFile, { contentType: qrFile.type });
 
-      if (qrUploadError) throw new Error(`QR image upload failed: ${qrUploadError.message}`);
+        if (qrUploadError) throw new Error(`QR image upload failed: ${qrUploadError.message}`);
+      }
 
       let mp3StoragePath: string | null = null;
       let originalMp3Filename: string | null = null;
@@ -145,14 +126,17 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
         if (mp3UploadError) throw new Error(`MP3 upload failed: ${mp3UploadError.message}`);
       }
 
+      const hasAudio = contentType === 'audio' && mp3StoragePath !== null;
+      const hasYoutube = contentType === 'youtube' && youtubeUrl.trim() !== '';
+
       const { error: dbError } = await supabase.from('qr_entries').insert({
         qr_image_path: qrStoragePath,
-        existing_qr_url: existingQrUrl.trim(),
-        heading: heading.trim(),
-        content_type: contentType,
-        mp3_file_path: contentType === 'audio' ? mp3StoragePath : null,
-        original_mp3_filename: contentType === 'audio' ? originalMp3Filename : null,
-        youtube_url: contentType === 'youtube' ? youtubeUrl.trim() : null,
+        existing_qr_url: existingQrUrl.trim() || null,
+        heading: heading.trim() || null,
+        content_type: hasAudio ? 'audio' : hasYoutube ? 'youtube' : null,
+        mp3_file_path: hasAudio ? mp3StoragePath : null,
+        original_mp3_filename: hasAudio ? originalMp3Filename : null,
+        youtube_url: hasYoutube ? youtubeUrl.trim() : null,
         updated: false,
         verified: false,
       });
@@ -174,7 +158,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
       <div className="border-b border-slate-100 pb-4">
         <h2 className="text-lg font-semibold text-slate-900">Add QR Content Entry</h2>
         <p className="text-sm text-slate-500 mt-0.5">
-          Press <kbd className="px-1.5 py-0.5 text-xs font-semibold bg-slate-100 border border-slate-300 rounded">Ctrl + V</kbd> anywhere on this page to paste a copied QR image directly.
+          Press <kbd className="px-1.5 py-0.5 text-xs font-semibold bg-slate-100 border border-slate-300 rounded">Ctrl + V</kbd> anywhere on this page to paste a copied QR image directly. All fields are optional.
         </p>
       </div>
 
@@ -195,7 +179,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-2">
-            1. QR Code Image <span className="text-red-500">*</span>
+            1. QR Code Image
           </label>
           <div className="border-2 border-dashed border-slate-300 rounded-lg p-4 text-center hover:border-slate-400 transition-colors bg-slate-50/50">
             {qrPreviewUrl ? (
@@ -228,7 +212,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
                 <p className="text-sm text-slate-600 font-medium">
                   Paste image (Ctrl + V) or select file
                 </p>
-                <p className="text-xs text-slate-400">PNG, JPG, or JPEG</p>
+                <p className="text-xs text-slate-400">PNG, JPG, or JPEG (Optional)</p>
               </div>
             )}
 
@@ -236,7 +220,6 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
               <input
                 ref={qrInputRef}
                 type="file"
-                
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) processQrImageFile(file);
@@ -259,7 +242,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label htmlFor="existing-qr-url" className="block text-sm font-medium text-slate-700">
-                2. Existing QR Link (Exact Original URL) <span className="text-red-500">*</span>
+                2. Existing QR Link (Exact Original URL)
               </label>
               {autoDetectedHint && (
                 <span className="text-xs text-emerald-600 font-medium">Auto-detected from QR</span>
@@ -276,14 +259,11 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
               placeholder="https://example.com/book/chapter-1"
               className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent"
             />
-            <p className="text-xs text-slate-400 mt-1">
-              Preserved exactly as printed in the book.
-            </p>
           </div>
 
           <div>
             <label htmlFor="heading" className="block text-sm font-medium text-slate-700 mb-1.5">
-              3. Heading / Title <span className="text-red-500">*</span>
+              3. Heading / Title
             </label>
             <input
               id="heading"
@@ -299,7 +279,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
 
       <div className="pt-2 border-t border-slate-100">
         <label className="block text-sm font-medium text-slate-700 mb-2">
-          4. Media Content (Select One) <span className="text-red-500">*</span>
+          4. Media Content (Optional)
         </label>
 
         <div className="grid grid-cols-2 gap-3 max-w-md mb-4">
@@ -326,7 +306,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
             }`}
           >
             <Video className="w-4 h-4" />
-            Video Video
+            YouTube Video
           </button>
         </div>
 
@@ -336,7 +316,6 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
               <input
                 ref={mp3InputRef}
                 type="file"
-                
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
@@ -360,21 +339,21 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
                   Selected: <span className="text-emerald-700">{mp3File.name}</span>
                 </span>
               ) : (
-                <span className="text-sm text-slate-400">No MP3 file chosen</span>
+                <span className="text-sm text-slate-400">No MP3 file chosen (Optional)</span>
               )}
             </div>
           </div>
         ) : (
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
-            <label htmlFor="Video-url" className="block text-xs font-medium text-slate-600 mb-1.5">
-              Video Video URL
+            <label htmlFor="youtube-url" className="block text-xs font-medium text-slate-600 mb-1.5">
+              YouTube Video URL (Optional)
             </label>
             <input
-              id="Video-url"
+              id="youtube-url"
               type="url"
               value={youtubeUrl}
               onChange={(e) => setYoutubeUrl(e.target.value)}
-              placeholder="https://www.Video.com/watch?v=..."
+              placeholder="https://www.youtube.com/watch?v=..."
               className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent"
             />
           </div>
