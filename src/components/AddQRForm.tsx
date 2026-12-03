@@ -236,7 +236,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
               <input
                 ref={qrInputRef}
                 type="file"
-                accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) processQrImageFile(file);
@@ -336,7 +336,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
               <input
                 ref={mp3InputRef}
                 type="file"
-                accept="audio/*,.mp3,*/*"
+                
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
