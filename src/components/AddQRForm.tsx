@@ -1,9 +1,9 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { extractQrUrlFromFile } from '@/utils/qrDecoder';
-import { Upload, ClipboardPaste, Music, Youtube, CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
+import { Upload, ClipboardPaste, Music, Video, CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
 
 interface AddQRFormProps {
   onEntryAdded: () => void;
@@ -15,7 +15,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
   const [existingQrUrl, setExistingQrUrl] = useState('');
   const [autoDetectedHint, setAutoDetectedHint] = useState(false);
   const [heading, setHeading] = useState('');
-  const [contentType, setContentType] = useState<'audio' | 'youtube'>('audio');
+  const [contentType, setContentType] = useState<'audio' | 'Video'>('audio');
   const [mp3File, setMp3File] = useState<File | null>(null);
   const [youtubeUrl, setYoutubeUrl] = useState('');
 
@@ -68,7 +68,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
     return () => window.removeEventListener('paste', handlePaste);
   });
 
-  const handleContentTypeSwitch = (type: 'audio' | 'youtube') => {
+  const handleContentTypeSwitch = (type: 'audio' | 'Video') => {
     setContentType(type);
     setErrorMsg(null);
     if (type === 'audio') {
@@ -114,8 +114,8 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
       setErrorMsg('Please upload an MP3 audio file.');
       return;
     }
-    if (contentType === 'youtube' && !youtubeUrl.trim()) {
-      setErrorMsg('Please enter the YouTube Video URL.');
+    if (contentType === 'Video' && !youtubeUrl.trim()) {
+      setErrorMsg('Please enter the Video Video URL.');
       return;
     }
 
@@ -152,7 +152,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
         content_type: contentType,
         mp3_file_path: contentType === 'audio' ? mp3StoragePath : null,
         original_mp3_filename: contentType === 'audio' ? originalMp3Filename : null,
-        youtube_url: contentType === 'youtube' ? youtubeUrl.trim() : null,
+        youtube_url: contentType === 'Video' ? youtubeUrl.trim() : null,
         updated: false,
         verified: false,
       });
@@ -318,15 +318,15 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
 
           <button
             type="button"
-            onClick={() => handleContentTypeSwitch('youtube')}
+            onClick={() => handleContentTypeSwitch('Video')}
             className={`flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium rounded-lg border transition-colors ${
-              contentType === 'youtube'
+              contentType === 'Video'
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
             }`}
           >
-            <Youtube className="w-4 h-4" />
-            YouTube Video
+            <Video className="w-4 h-4" />
+            Video Video
           </button>
         </div>
 
@@ -366,15 +366,15 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
           </div>
         ) : (
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
-            <label htmlFor="youtube-url" className="block text-xs font-medium text-slate-600 mb-1.5">
-              YouTube Video URL
+            <label htmlFor="Video-url" className="block text-xs font-medium text-slate-600 mb-1.5">
+              Video Video URL
             </label>
             <input
-              id="youtube-url"
+              id="Video-url"
               type="url"
               value={youtubeUrl}
               onChange={(e) => setYoutubeUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=..."
+              placeholder="https://www.Video.com/watch?v=..."
               className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent"
             />
           </div>
