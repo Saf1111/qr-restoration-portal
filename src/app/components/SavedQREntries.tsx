@@ -1,0 +1,247 @@
+'use client';
+
+import React, { useState } from 'react';
+import { supabase, QREntry } from '@/lib/supabase';
+import { ExternalLink, Download, Music, Youtube, CheckCircle2, Clock } from 'lucide-react';
+
+interface SavedQREntriesProps {
+  entries: QREntry[];
+  isLoading: boolean;
+  onStatusUpdated: (updatedEntry: QREntry) => void;
+}
+
+export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: SavedQREntriesProps) {
+  const [updatingIds, setUpdatingIds] = useState<Record<string, boolean>>({});
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const getQrImageUrl = (path: string) => {
+    const { data } = supabase.storage.from('qr-images').getPublicUrl(path);
+    return data.publicUrl;
+  };
+
+  const getAudioUrl = (path: string) => {
+    const { data } = supabase.storage.from('qr-audio').getPublicUrl(path);
+    return data.publicUrl;
+  };
+
+  const handleToggleStatus = async (
+    entry: QREntry,
+    field: 'updated' | 'verified',
+    newValue: boolean
+  ) => {
+    const lockKey = `${entry.id}-${field}`;
+    setUpdatingIds((prev) => ({ ...prev, [lockKey]: true }));
+
+    const optimisticEntry: QREntry = { ...entry, [field]: newValue };
+    onStatusUpdated(optimisticEntry);
+
+    const { error } = await supabase
+      .from('qr_entries')
+      .update({ [field]: newValue })
+      .eq('id', entry.id);
+
+    if (error) {
+      onStatusUpdated(entry);
+      alert(`Failed to update status: ${error.message}`);
+    }
+
+    setUpdatingIds((prev) => ({ ...prev, [lockKey]: false }));
+  };
+
+  const handleDownloadMp3 = async (entry: QREntry) => {
+    if (!entry.mp3_file_path || !entry.original_mp3_filename) return;
+    setDownloadingId(entry.id);
+
+    try {
+      const { data, error } = await supabase.storage
+        .from('qr-audio')
+        .download(entry.mp3_file_path);
+
+      if (error || !data) throw error || new Error('Download failed');
+
+      const blobUrl = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = entry.original_mp3_filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      alert('Could not download MP3 file. Please try again.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+        Loading saved QR entries...
+      </div>
+    );
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">
+            Saved QR Entries ({entries.length})
+          </h2>
+          <p className="text-sm text-slate-500">
+            Developer checklist: restore content, mark Updated, test live QR link, then mark Verified.
+          </p>
+        </div>
+      </div>
+
+      {entries.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+          No QR entries added yet. Use the form above to add the first QR code.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {entries.map((entry, index) => {
+            const isFullyCompleted = entry.updated && entry.verified;
+            const qrImageUrl = getQrImageUrl(entry.qr_image_path);
+
+            return (
+              <div
+                key={entry.id}
+                className={`bg-white border rounded-xl p-5 shadow-xs transition-colors ${
+                  isFullyCompleted ? 'border-emerald-300 bg-emerald-50/20' : 'border-slate-200'
+                }`}
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center gap-5">
+                  <div className="shrink-0 flex items-center gap-3">
+                    <span className="text-xs font-mono font-semibold text-slate-400 w-7">
+                      #{String(entries.length - index).padStart(2, '0')}
+                    </span>
+                    <a
+                      href={qrImageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Click to view full-size QR image"
+                      className="block w-24 h-24 rounded-lg border border-slate-200 bg-white p-1 overflow-hidden hover:border-slate-400"
+                    >
+                      <img
+                        src={qrImageUrl}
+                        alt={`QR for ${entry.heading}`}
+                        className="w-full h-full object-contain"
+                      />
+                    </a>
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-semibold text-slate-900 break-words">
+                        {entry.heading}
+                      </h3>
+                      {isFullyCompleted ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-emerald-700 bg-emerald-100 rounded-full">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Completed
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-amber-700 bg-amber-100 rounded-full">
+                          <Clock className="w-3 h-3" />
+                          Pending
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-sm">
+                      <span className="text-xs font-medium uppercase tracking-wider text-slate-400 block">
+                        Original QR URL
+                      </span>
+                      <a
+                        href={entry.existing_qr_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 hover:underline break-all font-mono text-xs sm:text-sm"
+                      >
+                        {entry.existing_qr_url}
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    </div>
+
+                    <div className="pt-1">
+                      {entry.content_type === 'audio' && entry.mp3_file_path ? (
+                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 break-all">
+                              <Music className="w-4 h-4 text-slate-500 shrink-0" />
+                              <span>MP3: {entry.original_mp3_filename}</span>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadMp3(entry)}
+                              disabled={downloadingId === entry.id}
+                              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 disabled:opacity-50"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              {downloadingId === entry.id ? 'Downloading...' : 'Download MP3'}
+                            </button>
+                          </div>
+
+                          <audio
+                            controls
+                            preload="none"
+                            src={getAudioUrl(entry.mp3_file_path)}
+                            className="w-full h-9"
+                          />
+                        </div>
+                      ) : entry.content_type === 'youtube' && entry.youtube_url ? (
+                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 break-all">
+                            <Youtube className="w-4 h-4 text-red-600 shrink-0" />
+                            <span>YouTube: {entry.youtube_url}</span>
+                          </div>
+
+                          <a
+                            href={entry.youtube_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700"
+                          >
+                            Open Video
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 flex sm:flex-row lg:flex-col justify-between gap-3 pt-3 lg:pt-0 lg:pl-5 border-t lg:border-t-0 lg:border-l border-slate-200 min-w-[160px]">
+                    <label className="flex items-center justify-between gap-3 cursor-pointer select-none p-2 rounded-lg border border-slate-200 hover:bg-slate-50">
+                      <span className="text-sm font-medium text-slate-700">Updated</span>
+                      <input
+                        type="checkbox"
+                        checked={entry.updated}
+                        disabled={!!updatingIds[`${entry.id}-updated`]}
+                        onChange={(e) => handleToggleStatus(entry, 'updated', e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-3 cursor-pointer select-none p-2 rounded-lg border border-slate-200 hover:bg-slate-50">
+                      <span className="text-sm font-medium text-slate-700">Verified</span>
+                      <input
+                        type="checkbox"
+                        checked={entry.verified}
+                        disabled={!!updatingIds[`${entry.id}-verified`]}
+                        onChange={(e) => handleToggleStatus(entry, 'verified', e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
