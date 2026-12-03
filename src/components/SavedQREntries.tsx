@@ -192,7 +192,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                             className="w-full h-9"
                           />
                         </div>
-                      ) : entry.content_type === 'Video' && entry.youtube_url ? (
+                      ) : entry.content_type === 'youtube' && entry.youtube_url ? (
                         <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 break-all">
                             <Video className="w-4 h-4 text-red-600 shrink-0" />

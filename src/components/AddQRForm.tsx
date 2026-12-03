@@ -15,7 +15,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
   const [existingQrUrl, setExistingQrUrl] = useState('');
   const [autoDetectedHint, setAutoDetectedHint] = useState(false);
   const [heading, setHeading] = useState('');
-  const [contentType, setContentType] = useState<'audio' | 'Video'>('audio');
+  const [contentType, setContentType] = useState<'audio' | 'youtube'>('audio');
   const [mp3File, setMp3File] = useState<File | null>(null);
   const [youtubeUrl, setYoutubeUrl] = useState('');
 
@@ -68,7 +68,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
     return () => window.removeEventListener('paste', handlePaste);
   });
 
-  const handleContentTypeSwitch = (type: 'audio' | 'Video') => {
+  const handleContentTypeSwitch = (type: 'audio' | 'youtube') => {
     setContentType(type);
     setErrorMsg(null);
     if (type === 'audio') {
@@ -114,7 +114,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
       setErrorMsg('Please upload an MP3 audio file.');
       return;
     }
-    if (contentType === 'Video' && !youtubeUrl.trim()) {
+    if (contentType === 'youtube' && !youtubeUrl.trim()) {
       setErrorMsg('Please enter the Video Video URL.');
       return;
     }
@@ -152,7 +152,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
         content_type: contentType,
         mp3_file_path: contentType === 'audio' ? mp3StoragePath : null,
         original_mp3_filename: contentType === 'audio' ? originalMp3Filename : null,
-        youtube_url: contentType === 'Video' ? youtubeUrl.trim() : null,
+        youtube_url: contentType === 'youtube' ? youtubeUrl.trim() : null,
         updated: false,
         verified: false,
       });
@@ -318,9 +318,9 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
 
           <button
             type="button"
-            onClick={() => handleContentTypeSwitch('Video')}
+            onClick={() => handleContentTypeSwitch('youtube')}
             className={`flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-medium rounded-lg border transition-colors ${
-              contentType === 'Video'
+              contentType === 'youtube'
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
             }`}
