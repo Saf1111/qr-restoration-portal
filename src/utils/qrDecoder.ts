@@ -1,4 +1,4 @@
-import jsQR from 'jsqr';
+﻿import jsQR from 'jsqr';
 
 export async function extractQrUrlFromFile(file: File): Promise<string | null> {
   return new Promise((resolve) => {
