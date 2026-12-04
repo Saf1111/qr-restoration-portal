@@ -19,6 +19,7 @@ import {
   Unlock,
   Upload,
   Loader2,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface SavedQREntriesProps {
@@ -31,9 +32,14 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
   const [updatingIds, setUpdatingIds] = useState<Record<string, boolean>>({});
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [mediaFilter, setMediaFilter] = useState<'audio' | 'youtube'>('audio');
+  const [onlyErrors, setOnlyErrors] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Hidden Edit Mode toggle (Locked by default so developer cannot accidentally edit)
+  // Error note draft states
+  const [errorNoteDrafts, setErrorNoteDrafts] = useState<Record<string, string>>({});
+  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
+
+  // Hidden Edit Mode toggle (Locked by default)
   const [editModeUnlocked, setEditModeUnlocked] = useState(false);
 
   // Full Card Edit States
@@ -59,18 +65,31 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
 
   const handleToggleStatus = async (
     entry: QREntry,
-    field: 'updated' | 'verified',
+    field: 'updated' | 'verified' | 'has_error',
     newValue: boolean
   ) => {
     const lockKey = `${entry.id}-${field}`;
     setUpdatingIds((prev) => ({ ...prev, [lockKey]: true }));
 
-    const optimisticEntry: QREntry = { ...entry, [field]: newValue };
+    // If marking has_error = true, automatically uncheck verified
+    // If marking verified = true, automatically clear has_error
+    const updates: Partial<QREntry> = { [field]: newValue };
+    if (field === 'has_error' && newValue) {
+      updates.verified = false;
+    } else if (field === 'verified' && newValue) {
+      updates.has_error = false;
+    }
+
+    const optimisticEntry: QREntry = { ...entry, ...updates };
     onStatusUpdated(optimisticEntry);
+
+    if (field === 'has_error' && newValue && errorNoteDrafts[entry.id] === undefined) {
+      setErrorNoteDrafts((prev) => ({ ...prev, [entry.id]: entry.error_note || '' }));
+    }
 
     const { error } = await supabase
       .from('qr_entries')
-      .update({ [field]: newValue })
+      .update(updates)
       .eq('id', entry.id);
 
     if (error) {
@@ -79,6 +98,28 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     }
 
     setUpdatingIds((prev) => ({ ...prev, [lockKey]: false }));
+  };
+
+  const handleSaveErrorNote = async (entry: QREntry) => {
+    const draft = (errorNoteDrafts[entry.id] ?? entry.error_note ?? '').trim();
+    const newNote = draft === '' ? null : draft;
+
+    if (newNote === (entry.error_note || null)) return;
+
+    setSavingNoteId(entry.id);
+    const optimisticEntry: QREntry = { ...entry, error_note: newNote };
+    onStatusUpdated(optimisticEntry);
+
+    const { error } = await supabase
+      .from('qr_entries')
+      .update({ error_note: newNote })
+      .eq('id', entry.id);
+
+    if (error) {
+      onStatusUpdated(entry);
+      alert(`Failed to save error note: ${error.message}`);
+    }
+    setSavingNoteId(null);
   };
 
   const handleStartEditCard = (entry: QREntry) => {
@@ -132,7 +173,6 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
         updatedMp3Name = normalizedName;
       }
 
-      // If switching to YouTube and clearing audio, or if MP3 was uploaded -> force 'audio'
       const finalContentType: 'audio' | 'youtube' =
         editNewMp3File || (editContentType === 'audio' && updatedMp3Path)
           ? 'audio'
@@ -205,9 +245,11 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
   }));
 
   const activeCategoryList = mediaFilter === 'audio' ? audioWithSerial : videoWithSerial;
+  const categoryErrorCount = activeCategoryList.filter(({ entry }) => entry.has_error).length;
 
   const normalizedQuery = searchQuery.trim().toLowerCase().replace(/^#/, '');
   const filteredEntries = activeCategoryList.filter(({ entry, serialNum }) => {
+    if (onlyErrors && !entry.has_error) return false;
     if (!normalizedQuery) return true;
     const serialStr = String(serialNum);
     const paddedSerial = serialStr.padStart(2, '0');
@@ -216,7 +258,8 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
       paddedSerial.includes(normalizedQuery) ||
       (entry.heading && entry.heading.toLowerCase().includes(normalizedQuery)) ||
       (entry.page_no && entry.page_no.toLowerCase().includes(normalizedQuery)) ||
-      (entry.existing_qr_url && entry.existing_qr_url.toLowerCase().includes(normalizedQuery))
+      (entry.existing_qr_url && entry.existing_qr_url.toLowerCase().includes(normalizedQuery)) ||
+      (entry.error_note && entry.error_note.toLowerCase().includes(normalizedQuery))
     );
   });
 
@@ -237,7 +280,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search by Serial No (e.g. 05 or #5), Page No, Title, or URL..."
+          placeholder="Search by Serial No (e.g. 05 or #5), Page No, Title, URL, or Error note..."
           className="w-full pl-10 pr-9 py-2.5 text-sm bg-white border border-slate-200 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent"
         />
         {searchQuery && (
@@ -258,11 +301,27 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
             {mediaFilter === 'audio' ? 'Voice (Audio)' : 'Video'} Entries ({filteredEntries.length})
           </h2>
           <p className="text-sm text-slate-500">
-            Switch between Audio and Video items using the toggle.
+            Switch between Audio and Video items, or filter reported errors.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {/* Errors Filter Button */}
+          <button
+            type="button"
+            onClick={() => setOnlyErrors((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+              onlyErrors
+                ? 'bg-red-600 text-white border-red-600'
+                : categoryErrorCount > 0
+                ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            Errors ({categoryErrorCount})
+          </button>
+
           {/* Hidden Edit Mode Lock/Unlock Toggle */}
           <button
             type="button"
@@ -323,16 +382,19 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
 
       {filteredEntries.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-          {searchQuery
+          {onlyErrors
+            ? `No errors reported in ${mediaFilter === 'audio' ? 'Audio' : 'Video'}.`
+            : searchQuery
             ? `No matching entries found for "${searchQuery}" in ${mediaFilter === 'audio' ? 'Audio' : 'Video'}.`
             : `No ${mediaFilter === 'audio' ? 'Audio' : 'Video'} entries added yet.`}
         </div>
       ) : (
         <div className="space-y-4">
           {filteredEntries.map(({ entry, serialNum }) => {
-            const isFullyCompleted = entry.updated && entry.verified;
+            const isFullyCompleted = entry.updated && entry.verified && !entry.has_error;
             const qrImageUrl = entry.qr_image_path ? getQrImageUrl(entry.qr_image_path) : null;
             const isEditingThis = editModeUnlocked && editingEntryId === entry.id;
+            const currentNoteDraft = errorNoteDrafts[entry.id] ?? entry.error_note ?? '';
 
             if (isEditingThis) {
               return (
@@ -420,7 +482,6 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                     </div>
                   </div>
 
-                  {/* Media Edit Section */}
                   <div className="p-3.5 bg-white border border-slate-200 rounded-lg space-y-3">
                     <div className="flex items-center gap-2">
                       <button
@@ -522,7 +583,11 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
               <div
                 key={entry.id}
                 className={`bg-white border rounded-xl p-5 shadow-xs transition-colors ${
-                  isFullyCompleted ? 'border-emerald-300 bg-emerald-50/20' : 'border-slate-200'
+                  entry.has_error
+                    ? 'border-red-300 bg-red-50/30'
+                    : isFullyCompleted
+                    ? 'border-emerald-300 bg-emerald-50/20'
+                    : 'border-slate-200'
                 }`}
               >
                 <div className="flex flex-col lg:flex-row lg:items-center gap-5">
@@ -564,7 +629,12 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                         </span>
                       )}
 
-                      {isFullyCompleted ? (
+                      {entry.has_error ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold text-red-700 bg-red-100 rounded-full">
+                          <AlertTriangle className="w-3 h-3" />
+                          Error Reported
+                        </span>
+                      ) : isFullyCompleted ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-emerald-700 bg-emerald-100 rounded-full">
                           <CheckCircle2 className="w-3 h-3" />
                           Completed
@@ -576,7 +646,6 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                         </span>
                       )}
 
-                      {/* Edit Button - Visible ONLY when Edit Mode is unlocked */}
                       {editModeUnlocked && (
                         <button
                           type="button"
@@ -588,6 +657,41 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                         </button>
                       )}
                     </div>
+
+                    {/* Error Note Box - Shown when Has Error is checked */}
+                    {entry.has_error && (
+                      <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg space-y-1.5">
+                        <label className="block text-[11px] font-semibold uppercase tracking-wide text-red-700">
+                          Error Details (For Developer)
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={currentNoteDraft}
+                            onChange={(e) =>
+                              setErrorNoteDrafts((prev) => ({ ...prev, [entry.id]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSaveErrorNote(entry);
+                              }
+                            }}
+                            onBlur={() => handleSaveErrorNote(entry)}
+                            placeholder="Write what went wrong (e.g., Wrong audio, 404 link)..."
+                            className="flex-1 px-2.5 py-1.5 text-xs bg-white text-slate-900 border border-red-300 rounded-md focus:outline-none focus:ring-2 focus:ring-red-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveErrorNote(entry)}
+                            disabled={savingNoteId === entry.id}
+                            className="px-2.5 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-50 shrink-0"
+                          >
+                            {savingNoteId === entry.id ? 'Saving...' : 'Save Note'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {entry.existing_qr_url && (
                       <div className="text-sm">
@@ -654,7 +758,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                     </div>
                   </div>
 
-                  <div className="shrink-0 flex sm:flex-row lg:flex-col justify-between gap-3 pt-3 lg:pt-0 lg:pl-5 border-t lg:border-t-0 lg:border-l border-slate-200 min-w-[160px]">
+                  <div className="shrink-0 flex flex-wrap sm:flex-row lg:flex-col justify-between gap-2.5 pt-3 lg:pt-0 lg:pl-5 border-t lg:border-t-0 lg:border-l border-slate-200 min-w-[165px]">
                     <label className="flex items-center justify-between gap-3 cursor-pointer select-none p-2 rounded-lg border border-slate-200 hover:bg-slate-50">
                       <span className="text-sm font-medium text-slate-700">Updated</span>
                       <input
@@ -674,6 +778,23 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                         disabled={!!updatingIds[`${entry.id}-verified`]}
                         onChange={(e) => handleToggleStatus(entry, 'verified', e.target.checked)}
                         className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                      />
+                    </label>
+
+                    <label
+                      className={`flex items-center justify-between gap-3 cursor-pointer select-none p-2 rounded-lg border transition-colors ${
+                        entry.has_error
+                          ? 'border-red-300 bg-red-50 text-red-800'
+                          : 'border-slate-200 hover:bg-red-50/50 text-slate-700'
+                      }`}
+                    >
+                      <span className="text-sm font-medium">Has Error</span>
+                      <input
+                        type="checkbox"
+                        checked={!!entry.has_error}
+                        disabled={!!updatingIds[`${entry.id}-has_error`]}
+                        onChange={(e) => handleToggleStatus(entry, 'has_error', e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-red-600 focus:ring-red-600"
                       />
                     </label>
                   </div>

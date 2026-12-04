@@ -17,6 +17,8 @@ export interface QREntry {
   youtube_url: string | null;
   updated: boolean;
   verified: boolean;
+  has_error: boolean;
+  error_note: string | null;
   created_at: string;
   updated_at: string;
 }

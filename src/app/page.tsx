@@ -31,7 +31,6 @@ export default function HomePage() {
     );
   };
 
-  // Target targets: Total 90 (77 Voice + 13 Video)
   const TARGET_TOTAL = 90;
   const TARGET_VOICE = 77;
   const TARGET_VIDEO = 13;
@@ -41,7 +40,9 @@ export default function HomePage() {
   const uploadedVideo = entries.filter((e) => e.content_type !== 'audio').length;
 
   const updatedCount = entries.filter((e) => e.updated).length;
-  const verifiedCount = entries.filter((e) => e.verified).length;
+  const verifiedCount = entries.filter((e) => e.verified && !e.has_error).length;
+  const errorCount = entries.filter((e) => e.has_error).length;
+
   const remainingToUpload = Math.max(0, TARGET_TOTAL - uploadedTotal);
   const remainingToVerify = Math.max(0, TARGET_TOTAL - verifiedCount);
 
@@ -58,7 +59,7 @@ export default function HomePage() {
         </header>
 
         {/* Top Progress Counter */}
-        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
             <span className="text-xs font-medium text-slate-500 block">Uploaded</span>
             <div className="mt-1 flex items-baseline gap-1.5">
@@ -103,7 +104,7 @@ export default function HomePage() {
             </span>
           </div>
 
-          <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
             <span className="text-xs font-medium text-slate-500 block">Verified</span>
             <div className="mt-1 flex items-baseline gap-1.5">
               <span className="text-2xl font-bold text-emerald-600">{verifiedCount}</span>
@@ -111,6 +112,16 @@ export default function HomePage() {
             </div>
             <span className="text-[11px] text-slate-500 mt-1 block">
               Remaining: {remainingToVerify}
+            </span>
+          </div>
+
+          <div className={`border rounded-xl p-4 shadow-xs ${errorCount > 0 ? 'bg-red-50/60 border-red-200' : 'bg-white border-slate-200'}`}>
+            <span className={`text-xs font-medium block ${errorCount > 0 ? 'text-red-700' : 'text-slate-500'}`}>Errors</span>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className={`text-2xl font-bold ${errorCount > 0 ? 'text-red-600' : 'text-slate-900'}`}>{errorCount}</span>
+            </div>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Needs fix
             </span>
           </div>
         </section>
@@ -126,4 +137,3 @@ export default function HomePage() {
     </main>
   );
 }
-
