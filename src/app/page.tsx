@@ -35,9 +35,9 @@ export default function HomePage() {
   const TARGET_VOICE = 77;
   const TARGET_VIDEO = 13;
 
-  const uploadedTotal = entries.length;
+  const uploadedTotal = entries.filter((e) => e.content_type === 'audio' || e.content_type === 'youtube').length;
   const uploadedVoice = entries.filter((e) => e.content_type === 'audio').length;
-  const uploadedVideo = entries.filter((e) => e.content_type !== 'audio').length;
+  const uploadedVideo = entries.filter((e) => e.content_type === 'youtube').length;
 
   const updatedCount = entries.filter((e) => e.updated).length;
   const verifiedCount = entries.filter((e) => e.verified && !e.has_error).length;
@@ -137,3 +137,4 @@ export default function HomePage() {
     </main>
   );
 }
+

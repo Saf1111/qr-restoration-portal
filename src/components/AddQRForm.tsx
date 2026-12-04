@@ -143,7 +143,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
         existing_qr_url: existingQrUrl.trim() || null,
         heading: heading.trim() || null,
         page_no: pageNo.trim() || null,
-        content_type: hasAudio ? 'audio' : 'youtube',
+        content_type: contentType === 'youtube' ? 'youtube' : hasAudio ? 'audio' : 'draft',
         mp3_file_path: hasAudio ? mp3StoragePath : null,
         original_mp3_filename: hasAudio ? originalMp3Filename : null,
         youtube_url: hasYoutube ? youtubeUrl.trim() : null,
@@ -443,5 +443,6 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
     </form>
   );
 }
+
 
 

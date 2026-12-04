@@ -20,6 +20,7 @@ import {
   Upload,
   Loader2,
   AlertTriangle,
+  FileEdit,
 } from 'lucide-react';
 
 interface SavedQREntriesProps {
@@ -31,7 +32,7 @@ interface SavedQREntriesProps {
 export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: SavedQREntriesProps) {
   const [updatingIds, setUpdatingIds] = useState<Record<string, boolean>>({});
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [mediaFilter, setMediaFilter] = useState<'audio' | 'youtube'>('audio');
+  const [mediaFilter, setMediaFilter] = useState<'audio' | 'youtube' | 'draft'>('audio');
   const [onlyErrors, setOnlyErrors] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -71,8 +72,6 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     const lockKey = `${entry.id}-${field}`;
     setUpdatingIds((prev) => ({ ...prev, [lockKey]: true }));
 
-    // If marking has_error = true, automatically uncheck verified
-    // If marking verified = true, automatically clear has_error
     const updates: Partial<QREntry> = { [field]: newValue };
     if (field === 'has_error' && newValue) {
       updates.verified = false;
@@ -127,7 +126,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     setEditHeading(entry.heading || '');
     setEditPageNo(entry.page_no || '');
     setEditUrl(entry.existing_qr_url || '');
-    setEditContentType(entry.content_type === 'audio' ? 'audio' : 'youtube');
+    setEditContentType(entry.content_type === 'youtube' ? 'youtube' : 'audio');
     setEditYoutubeUrl(entry.youtube_url || '');
     setEditNewQrFile(null);
     setEditNewMp3File(null);
@@ -173,10 +172,16 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
         updatedMp3Name = normalizedName;
       }
 
-      const finalContentType: 'audio' | 'youtube' =
-        editNewMp3File || (editContentType === 'audio' && updatedMp3Path)
+      // Determine category cleanly:
+      // - 'youtube' if Video tab is chosen
+      // - 'audio' if Audio tab is chosen AND an MP3 file exists
+      // - 'draft' if Audio tab is chosen WITHOUT an MP3 file
+      const finalContentType: 'audio' | 'youtube' | 'draft' =
+        editContentType === 'youtube'
+          ? 'youtube'
+          : updatedMp3Path
           ? 'audio'
-          : 'youtube';
+          : 'draft';
 
       const payload = {
         qr_image_path: updatedQrPath,
@@ -232,7 +237,8 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
   };
 
   const audioAll = entries.filter((e) => e.content_type === 'audio');
-  const videoAll = entries.filter((e) => e.content_type !== 'audio');
+  const videoAll = entries.filter((e) => e.content_type === 'youtube');
+  const draftAll = entries.filter((e) => e.content_type === 'draft' || !e.content_type);
 
   const audioWithSerial = audioAll.map((entry, idx) => ({
     entry,
@@ -244,7 +250,18 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     serialNum: videoAll.length - idx,
   }));
 
-  const activeCategoryList = mediaFilter === 'audio' ? audioWithSerial : videoWithSerial;
+  const draftWithSerial = draftAll.map((entry, idx) => ({
+    entry,
+    serialNum: draftAll.length - idx,
+  }));
+
+  const activeCategoryList =
+    mediaFilter === 'audio'
+      ? audioWithSerial
+      : mediaFilter === 'youtube'
+      ? videoWithSerial
+      : draftWithSerial;
+
   const categoryErrorCount = activeCategoryList.filter(({ entry }) => entry.has_error).length;
 
   const normalizedQuery = searchQuery.trim().toLowerCase().replace(/^#/, '');
@@ -298,10 +315,17 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
-            {mediaFilter === 'audio' ? 'Voice (Audio)' : 'Video'} Entries ({filteredEntries.length})
+            {mediaFilter === 'audio'
+              ? 'Voice (Audio)'
+              : mediaFilter === 'youtube'
+              ? 'Video'
+              : 'Drafts (Pending MP3)'}{' '}
+            Entries ({filteredEntries.length})
           </h2>
           <p className="text-sm text-slate-500">
-            Switch between Audio and Video items, or filter reported errors.
+            {mediaFilter === 'draft'
+              ? 'Audio entries saved without MP3 file yet. Unlock Edit to attach MP3 and move to Audio.'
+              : 'Switch between Audio, Video, and Drafts using the toggle.'}
           </p>
         </div>
 
@@ -350,12 +374,12 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
             )}
           </button>
 
-          {/* Audio / Video Switch Toggle */}
+          {/* Audio / Video / Drafts Switch Toggle */}
           <div className="inline-flex p-1 bg-slate-200/80 rounded-xl">
             <button
               type="button"
               onClick={() => setMediaFilter('audio')}
-              className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 mediaFilter === 'audio'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -367,7 +391,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
             <button
               type="button"
               onClick={() => setMediaFilter('youtube')}
-              className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                 mediaFilter === 'youtube'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -376,6 +400,18 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
               <Video className="w-3.5 h-3.5" />
               Video ({videoAll.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setMediaFilter('draft')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                mediaFilter === 'draft'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileEdit className="w-3.5 h-3.5" />
+              Drafts ({draftAll.length})
+            </button>
           </div>
         </div>
       </div>
@@ -383,9 +419,11 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
       {filteredEntries.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
           {onlyErrors
-            ? `No errors reported in ${mediaFilter === 'audio' ? 'Audio' : 'Video'}.`
+            ? 'No errors reported in this section.'
             : searchQuery
-            ? `No matching entries found for "${searchQuery}" in ${mediaFilter === 'audio' ? 'Audio' : 'Video'}.`
+            ? `No matching entries found for "${searchQuery}".`
+            : mediaFilter === 'draft'
+            ? 'No drafts pending MP3 upload.'
             : `No ${mediaFilter === 'audio' ? 'Audio' : 'Video'} entries added yet.`}
         </div>
       ) : (
@@ -530,7 +568,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                             ? `New file: ${editNewMp3File.name}`
                             : entry.original_mp3_filename
                             ? `Current: ${entry.original_mp3_filename}`
-                            : 'No MP3 uploaded yet'}
+                            : 'No MP3 uploaded yet (will stay in Drafts until uploaded)'}
                         </span>
                       </div>
                     ) : (
@@ -629,6 +667,13 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                         </span>
                       )}
 
+                      {entry.content_type === 'draft' && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold text-purple-700 bg-purple-100 rounded-full">
+                          <FileEdit className="w-3 h-3" />
+                          Draft (MP3 Pending)
+                        </span>
+                      )}
+
                       {entry.has_error ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold text-red-700 bg-red-100 rounded-full">
                           <AlertTriangle className="w-3 h-3" />
@@ -658,7 +703,6 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                       )}
                     </div>
 
-                    {/* Error Note Box - Shown when Has Error is checked */}
                     {entry.has_error && (
                       <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg space-y-1.5">
                         <label className="block text-[11px] font-semibold uppercase tracking-wide text-red-700">
