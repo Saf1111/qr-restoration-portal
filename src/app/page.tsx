@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase, QREntry } from '@/lib/supabase';
-import { getIdsToVerifyFromPdf } from '@/utils/pdfSync';
+import { buildPdfSyncPlan } from '@/utils/pdfSync';
 import AddQRForm from '@/components/AddQRForm';
 import SavedQREntries from '@/components/SavedQREntries';
 
@@ -33,26 +33,45 @@ export default function HomePage() {
     );
   };
 
-  const handleSyncPdfTicks = async () => {
-    const idsToVerify = getIdsToVerifyFromPdf(entries);
-    if (idsToVerify.length === 0) {
-      alert('Ellam already synced aanu! Puthiya items onnum illa.');
+  const handlePreFillAndSync = async () => {
+    const { idsToVerify, rowsToInsert } = buildPdfSyncPlan(entries);
+
+    if (idsToVerify.length === 0 && rowsToInsert.length === 0) {
+      alert('Ellam already synced & pre-filled aanu! Puthiya items onnum illa.');
       return;
     }
 
-    setIsSyncing(true);
-    const { error } = await supabase
-      .from('qr_entries')
-      .update({ verified: true })
-      .in('id', idsToVerify);
+    const ok = confirm(
+      `${rowsToInsert.length} puthiya items pre-fill cheyyanum, ${idsToVerify.length} items Verified aakkanum pokunnu. Continue?`
+    );
+    if (!ok) return;
 
-    if (error) {
-      alert('Sync error: ' + error.message);
-    } else {
+    setIsSyncing(true);
+    try {
+      if (idsToVerify.length > 0) {
+        const { error: upErr } = await supabase
+          .from('qr_entries')
+          .update({ verified: true })
+          .in('id', idsToVerify);
+        if (upErr) throw upErr;
+      }
+
+      if (rowsToInsert.length > 0) {
+        const { error: inErr } = await supabase
+          .from('qr_entries')
+          .insert(rowsToInsert);
+        if (inErr) throw inErr;
+      }
+
       await fetchEntries();
-      alert(`Success! ${idsToVerify.length} items PDF-il ninnum Verified aayi sync cheythu.`);
+      alert(
+        `Done! ${rowsToInsert.length} items pre-filled (Drafts/Video tab-il nokkuka) & ${idsToVerify.length} items Verified aayi.`
+      );
+    } catch (err: any) {
+      alert('Sync error: ' + (err?.message || 'Unknown error'));
+    } finally {
+      setIsSyncing(false);
     }
-    setIsSyncing(false);
   };
 
   const TARGET_TOTAL = 90;
@@ -83,11 +102,11 @@ export default function HomePage() {
             </p>
           </div>
           <button
-            onClick={handleSyncPdfTicks}
+            onClick={handlePreFillAndSync}
             disabled={isLoading || isSyncing}
             className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
           >
-            {isSyncing ? 'Syncing...' : 'Sync PDF Ticks (38)'}
+            {isSyncing ? 'Syncing...' : 'Pre-fill & Sync PDF (90)'}
           </button>
         </header>
 

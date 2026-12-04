@@ -104,43 +104,43 @@ export const PDF_TICK_LIST: PdfTickItem[] = [
 const norm = (s: string | null) =>
   String(s || '').replace(/[\s\(\)\/\-\u200B-\u200D\uFEFF]/g, '').toLowerCase();
 
-export function getIdsToVerifyFromPdf(entries: QREntry[]): string[] {
-  const tickedPdfItems = PDF_TICK_LIST.filter((p) => p.ticked);
+function isSameItem(entry: QREntry, pdf: PdfTickItem): boolean {
+  const pageNum = parseInt(String(entry.page_no || '').replace(/\D/g, ''), 10);
+  const entryHeadingNorm = norm(entry.heading);
+  const entryType = entry.content_type;
+
+  // If entry is youtube, don't match audio; if entry is audio/draft, don't match youtube
+  if (entryType === 'youtube' && pdf.type !== 'youtube') return false;
+  if ((entryType === 'audio' || entryType === 'draft') && pdf.type !== 'audio') return false;
+
+  if (!isNaN(pageNum) && pageNum > 0 && pdf.page === pageNum) return true;
+  if (entryHeadingNorm && norm(pdf.topic) === entryHeadingNorm) return true;
+  return false;
+}
+
+export function buildPdfSyncPlan(existingEntries: QREntry[]) {
   const idsToVerify: string[] = [];
+  const rowsToInsert: Partial<QREntry>[] = [];
 
-  for (const entry of entries) {
-    if (entry.verified) continue; // Already verified in portal, skip
+  for (const pdf of PDF_TICK_LIST) {
+    const existing = existingEntries.find((e) => isSameItem(e, pdf));
 
-    const pageNum = parseInt(String(entry.page_no || '').replace(/\D/g, ''), 10);
-    const entryType = entry.content_type; // 'audio' | 'youtube' | 'draft' | null
-    const entryHeadingNorm = norm(entry.heading);
-
-    const matched = tickedPdfItems.find((pdf) => {
-      // If entry already has audio/youtube set, require type match so duplicates don't collide
-      const typeMatches =
-        entryType === 'audio' || entryType === 'youtube'
-          ? pdf.type === entryType
-          : true;
-
-      if (!typeMatches) return false;
-
-      // Primary match: Page number + type
-      if (!isNaN(pageNum) && pageNum > 0 && pdf.page === pageNum) {
-        return true;
+    if (existing) {
+      if (pdf.ticked && !existing.verified) {
+        idsToVerify.push(existing.id);
       }
-
-      // Secondary match: Normalized heading + type
-      if (entryHeadingNorm && norm(pdf.topic) === entryHeadingNorm) {
-        return true;
-      }
-
-      return false;
-    });
-
-    if (matched) {
-      idsToVerify.push(entry.id);
+    } else {
+      // Pre-fill missing entry: audio items go to 'draft' until MP3 is attached, video goes to 'youtube'
+      rowsToInsert.push({
+        heading: pdf.topic,
+        page_no: String(pdf.page),
+        content_type: pdf.type === 'youtube' ? 'youtube' : 'draft',
+        updated: false,
+        verified: pdf.ticked,
+        has_error: false,
+      });
     }
   }
 
-  return idsToVerify;
+  return { idsToVerify, rowsToInsert };
 }
