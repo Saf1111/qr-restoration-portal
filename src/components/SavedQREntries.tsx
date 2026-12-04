@@ -1,5 +1,3 @@
-﻿'use client';
-
 import React, { useState } from 'react';
 import { supabase, QREntry } from '@/lib/supabase';
 import { extractQrUrlFromFile } from '@/utils/qrDecoder';
@@ -14,6 +12,7 @@ import {
   Search,
   X,
   Pencil,
+  Trash2,
   Check,
   Lock,
   Unlock,
@@ -27,10 +26,18 @@ interface SavedQREntriesProps {
   entries: QREntry[];
   isLoading: boolean;
   onStatusUpdated: (updatedEntry: QREntry) => void;
+  onEntryDeleted?: (deletedId: string) => void;
 }
 
-export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: SavedQREntriesProps) {
+export default function SavedQREntries({
+  entries,
+  isLoading,
+  onStatusUpdated,
+  onEntryDeleted,
+}: SavedQREntriesProps) {
   const [updatingIds, setUpdatingIds] = useState<Record<string, boolean>>({});
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletedIds, setDeletedIds] = useState<Record<string, boolean>>({});
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [mediaFilter, setMediaFilter] = useState<'audio' | 'youtube' | 'draft'>('audio');
   const [onlyErrors, setOnlyErrors] = useState(false);
@@ -54,6 +61,8 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
   const [editNewMp3File, setEditNewMp3File] = useState<File | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
+  const visibleEntries = entries.filter((e) => !deletedIds[e.id]);
+
   const getQrImageUrl = (path: string) => {
     const { data } = supabase.storage.from('qr-images').getPublicUrl(path);
     return data.publicUrl;
@@ -62,6 +71,25 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
   const getAudioUrl = (path: string) => {
     const { data } = supabase.storage.from('qr-audio').getPublicUrl(path);
     return data.publicUrl;
+  };
+
+  const handleDeleteEntry = async (entry: QREntry) => {
+    const label = entry.heading ? `"${entry.heading}" (Page ${entry.page_no || '-'})` : 'this entry';
+    if (!confirm(`Are you sure you want to permanently delete ${label}?`)) return;
+
+    setDeletingId(entry.id);
+    try {
+      const { error } = await supabase.from('qr_entries').delete().eq('id', entry.id);
+      if (error) throw error;
+
+      setDeletedIds((prev) => ({ ...prev, [entry.id]: true }));
+      if (editingEntryId === entry.id) setEditingEntryId(null);
+      if (onEntryDeleted) onEntryDeleted(entry.id);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to delete entry.');
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const handleToggleStatus = async (
@@ -172,10 +200,6 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
         updatedMp3Name = normalizedName;
       }
 
-      // Determine category cleanly:
-      // - 'youtube' if Video tab is chosen
-      // - 'audio' if Audio tab is chosen AND an MP3 file exists
-      // - 'draft' if Audio tab is chosen WITHOUT an MP3 file
       const finalContentType: 'audio' | 'youtube' | 'draft' =
         editContentType === 'youtube'
           ? 'youtube'
@@ -236,9 +260,9 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     }
   };
 
-  const audioAll = entries.filter((e) => e.content_type === 'audio');
-  const videoAll = entries.filter((e) => e.content_type === 'youtube');
-  const draftAll = entries.filter((e) => e.content_type === 'draft' || !e.content_type);
+  const audioAll = visibleEntries.filter((e) => e.content_type === 'audio');
+  const videoAll = visibleEntries.filter((e) => e.content_type === 'youtube');
+  const draftAll = visibleEntries.filter((e) => e.content_type === 'draft' || !e.content_type);
 
   const audioWithSerial = audioAll.map((entry, idx) => ({
     entry,
@@ -354,7 +378,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
               setEditModeUnlocked(nextState);
               if (!nextState) setEditingEntryId(null);
             }}
-            title={editModeUnlocked ? 'Lock editing to prevent accidental changes' : 'Unlock Edit buttons on cards'}
+            title={editModeUnlocked ? 'Lock editing to prevent accidental changes' : 'Unlock Edit & Delete buttons on cards'}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
               editModeUnlocked
                 ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
@@ -584,33 +608,45 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={isSavingEdit}
-                      onClick={() => handleSaveCardEdit(entry)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
-                    >
-                      {isSavingEdit ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Saving...
-                        </>
-                      ) : (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          Save Changes
-                        </>
-                      )}
-                    </button>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSavingEdit}
+                        onClick={() => handleSaveCardEdit(entry)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        {isSavingEdit ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Saving...
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            Save Changes
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSavingEdit}
+                        onClick={() => setEditingEntryId(null)}
+                        className="px-4 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
 
                     <button
                       type="button"
-                      disabled={isSavingEdit}
-                      onClick={() => setEditingEntryId(null)}
-                      className="px-4 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                      disabled={isSavingEdit || deletingId === entry.id}
+                      onClick={() => handleDeleteEntry(entry)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-50"
                     >
-                      Cancel
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {deletingId === entry.id ? 'Deleting...' : 'Delete Entry'}
                     </button>
                   </div>
                 </div>
@@ -692,14 +728,25 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                       )}
 
                       {editModeUnlocked && (
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditCard(entry)}
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-amber-800 bg-amber-100 border border-amber-300 rounded-full hover:bg-amber-200 transition-colors cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          Edit
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditCard(entry)}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-amber-800 bg-amber-100 border border-amber-300 rounded-full hover:bg-amber-200 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === entry.id}
+                            onClick={() => handleDeleteEntry(entry)}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-full hover:bg-red-100 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            {deletingId === entry.id ? 'Deleting...' : 'Delete'}
+                          </button>
+                        </>
                       )}
                     </div>
 
