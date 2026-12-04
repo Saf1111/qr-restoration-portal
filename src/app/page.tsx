@@ -1,13 +1,15 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase, QREntry } from '@/lib/supabase';
+import { getIdsToVerifyFromPdf } from '@/utils/pdfSync';
 import AddQRForm from '@/components/AddQRForm';
 import SavedQREntries from '@/components/SavedQREntries';
 
 export default function HomePage() {
   const [entries, setEntries] = useState<QREntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
 
   const fetchEntries = useCallback(async () => {
     const { data, error } = await supabase
@@ -31,6 +33,28 @@ export default function HomePage() {
     );
   };
 
+  const handleSyncPdfTicks = async () => {
+    const idsToVerify = getIdsToVerifyFromPdf(entries);
+    if (idsToVerify.length === 0) {
+      alert('Ellam already synced aanu! Puthiya items onnum illa.');
+      return;
+    }
+
+    setIsSyncing(true);
+    const { error } = await supabase
+      .from('qr_entries')
+      .update({ verified: true })
+      .in('id', idsToVerify);
+
+    if (error) {
+      alert('Sync error: ' + error.message);
+    } else {
+      await fetchEntries();
+      alert(`Success! ${idsToVerify.length} items PDF-il ninnum Verified aayi sync cheythu.`);
+    }
+    setIsSyncing(false);
+  };
+
   const TARGET_TOTAL = 90;
   const TARGET_VOICE = 77;
   const TARGET_VIDEO = 13;
@@ -49,13 +73,22 @@ export default function HomePage() {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-5xl mx-auto space-y-6">
-        <header>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Temporary QR Content Restoration Portal
-          </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Target: {TARGET_TOTAL} QR Codes ({TARGET_VOICE} Voice + {TARGET_VIDEO} Video)
-          </p>
+        <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Temporary QR Content Restoration Portal
+            </h1>
+            <p className="text-sm text-slate-600 mt-1">
+              Target: {TARGET_TOTAL} QR Codes ({TARGET_VOICE} Voice + {TARGET_VIDEO} Video)
+            </p>
+          </div>
+          <button
+            onClick={handleSyncPdfTicks}
+            disabled={isLoading || isSyncing}
+            className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+          >
+            {isSyncing ? 'Syncing...' : 'Sync PDF Ticks (38)'}
+          </button>
         </header>
 
         {/* Top Progress Counter */}
@@ -137,4 +170,3 @@ export default function HomePage() {
     </main>
   );
 }
-
