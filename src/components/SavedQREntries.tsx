@@ -2,7 +2,24 @@
 
 import React, { useState } from 'react';
 import { supabase, QREntry } from '@/lib/supabase';
-import { ExternalLink, Download, Music, Video, CheckCircle2, Clock, BookOpen, Search, X, Pencil, Check } from 'lucide-react';
+import { extractQrUrlFromFile } from '@/utils/qrDecoder';
+import {
+  ExternalLink,
+  Download,
+  Music,
+  Video,
+  CheckCircle2,
+  Clock,
+  BookOpen,
+  Search,
+  X,
+  Pencil,
+  Check,
+  Lock,
+  Unlock,
+  Upload,
+  Loader2,
+} from 'lucide-react';
 
 interface SavedQREntriesProps {
   entries: QREntry[];
@@ -16,10 +33,19 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
   const [mediaFilter, setMediaFilter] = useState<'audio' | 'youtube'>('audio');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Inline Page No editing states
-  const [editingPageId, setEditingPageId] = useState<string | null>(null);
-  const [pageNoInput, setPageNoInput] = useState('');
-  const [savingPageId, setSavingPageId] = useState<string | null>(null);
+  // Hidden Edit Mode toggle (Locked by default so developer cannot accidentally edit)
+  const [editModeUnlocked, setEditModeUnlocked] = useState(false);
+
+  // Full Card Edit States
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [editHeading, setEditHeading] = useState('');
+  const [editPageNo, setEditPageNo] = useState('');
+  const [editUrl, setEditUrl] = useState('');
+  const [editContentType, setEditContentType] = useState<'audio' | 'youtube'>('audio');
+  const [editYoutubeUrl, setEditYoutubeUrl] = useState('');
+  const [editNewQrFile, setEditNewQrFile] = useState<File | null>(null);
+  const [editNewMp3File, setEditNewMp3File] = useState<File | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const getQrImageUrl = (path: string) => {
     const { data } = supabase.storage.from('qr-images').getPublicUrl(path);
@@ -55,32 +81,88 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     setUpdatingIds((prev) => ({ ...prev, [lockKey]: false }));
   };
 
-  const handleStartEditPageNo = (entry: QREntry) => {
-    setEditingPageId(entry.id);
-    setPageNoInput(entry.page_no || '');
+  const handleStartEditCard = (entry: QREntry) => {
+    setEditingEntryId(entry.id);
+    setEditHeading(entry.heading || '');
+    setEditPageNo(entry.page_no || '');
+    setEditUrl(entry.existing_qr_url || '');
+    setEditContentType(entry.content_type === 'audio' ? 'audio' : 'youtube');
+    setEditYoutubeUrl(entry.youtube_url || '');
+    setEditNewQrFile(null);
+    setEditNewMp3File(null);
   };
 
-  const handleSavePageNo = async (entry: QREntry) => {
-    const trimmed = pageNoInput.trim();
-    const newValue = trimmed === '' ? null : trimmed;
-
-    setEditingPageId(null);
-    if (newValue === (entry.page_no || null)) return;
-
-    setSavingPageId(entry.id);
-    const optimisticEntry: QREntry = { ...entry, page_no: newValue };
-    onStatusUpdated(optimisticEntry);
-
-    const { error } = await supabase
-      .from('qr_entries')
-      .update({ page_no: newValue })
-      .eq('id', entry.id);
-
-    if (error) {
-      onStatusUpdated(entry);
-      alert(`Failed to update Page No: ${error.message}`);
+  const handleEditQrFileChange = async (file: File) => {
+    setEditNewQrFile(file);
+    const decodedUrl = await extractQrUrlFromFile(file);
+    if (decodedUrl && !editUrl.trim()) {
+      setEditUrl(decodedUrl);
     }
-    setSavingPageId(null);
+  };
+
+  const handleSaveCardEdit = async (entry: QREntry) => {
+    setIsSavingEdit(true);
+    try {
+      const uniquePrefix = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+
+      let updatedQrPath = entry.qr_image_path;
+      if (editNewQrFile) {
+        const qrExt = editNewQrFile.name.split('.').pop() || 'png';
+        const newQrPath = `${uniquePrefix}-qr.${qrExt}`;
+        const { error: qrErr } = await supabase.storage
+          .from('qr-images')
+          .upload(newQrPath, editNewQrFile, { contentType: editNewQrFile.type });
+        if (qrErr) throw new Error(`QR upload failed: ${qrErr.message}`);
+        updatedQrPath = newQrPath;
+      }
+
+      let updatedMp3Path = entry.mp3_file_path;
+      let updatedMp3Name = entry.original_mp3_filename;
+
+      if (editNewMp3File) {
+        const normalizedName = editNewMp3File.name
+          .replace(/\.mp3\.mpeg$/i, '.mp3')
+          .replace(/\.mpeg$/i, '.mp3');
+        const newMp3Path = `${uniquePrefix}/${normalizedName}`;
+        const { error: mp3Err } = await supabase.storage
+          .from('qr-audio')
+          .upload(newMp3Path, editNewMp3File, { contentType: 'audio/mpeg' });
+        if (mp3Err) throw new Error(`MP3 upload failed: ${mp3Err.message}`);
+        updatedMp3Path = newMp3Path;
+        updatedMp3Name = normalizedName;
+      }
+
+      // If switching to YouTube and clearing audio, or if MP3 was uploaded -> force 'audio'
+      const finalContentType: 'audio' | 'youtube' =
+        editNewMp3File || (editContentType === 'audio' && updatedMp3Path)
+          ? 'audio'
+          : 'youtube';
+
+      const payload = {
+        qr_image_path: updatedQrPath,
+        existing_qr_url: editUrl.trim() || null,
+        heading: editHeading.trim() || null,
+        page_no: editPageNo.trim() || null,
+        content_type: finalContentType,
+        mp3_file_path: finalContentType === 'audio' ? updatedMp3Path : null,
+        original_mp3_filename: finalContentType === 'audio' ? updatedMp3Name : null,
+        youtube_url: finalContentType === 'youtube' ? editYoutubeUrl.trim() || null : null,
+      };
+
+      const { error: dbErr } = await supabase
+        .from('qr_entries')
+        .update(payload)
+        .eq('id', entry.id);
+
+      if (dbErr) throw new Error(`Update failed: ${dbErr.message}`);
+
+      onStatusUpdated({ ...entry, ...payload });
+      setEditingEntryId(null);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to save changes.');
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
   const handleDownloadMp3 = async (entry: QREntry) => {
@@ -109,7 +191,6 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     }
   };
 
-  // Assign stable serial numbers within each category (oldest = #01, newest = #N)
   const audioAll = entries.filter((e) => e.content_type === 'audio');
   const videoAll = entries.filter((e) => e.content_type !== 'audio');
 
@@ -177,36 +258,66 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
             {mediaFilter === 'audio' ? 'Voice (Audio)' : 'Video'} Entries ({filteredEntries.length})
           </h2>
           <p className="text-sm text-slate-500">
-            Click on <span className="font-medium text-slate-700">Page No</span> badge on any card to add or edit page number.
+            Switch between Audio and Video items using the toggle.
           </p>
         </div>
 
-        {/* Audio / Video Switch Toggle */}
-        <div className="inline-flex p-1 bg-slate-200/80 rounded-xl self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {/* Hidden Edit Mode Lock/Unlock Toggle */}
           <button
             type="button"
-            onClick={() => setMediaFilter('audio')}
-            className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-              mediaFilter === 'audio'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+            onClick={() => {
+              const nextState = !editModeUnlocked;
+              setEditModeUnlocked(nextState);
+              if (!nextState) setEditingEntryId(null);
+            }}
+            title={editModeUnlocked ? 'Lock editing to prevent accidental changes' : 'Unlock Edit buttons on cards'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+              editModeUnlocked
+                ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                : 'bg-white text-slate-500 border-slate-200 hover:text-slate-700 hover:bg-slate-50'
             }`}
           >
-            <Music className="w-3.5 h-3.5" />
-            Audio ({audioAll.length})
+            {editModeUnlocked ? (
+              <>
+                <Unlock className="w-3.5 h-3.5 text-amber-600" />
+                Edit Unlocked
+              </>
+            ) : (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                Edit Locked
+              </>
+            )}
           </button>
-          <button
-            type="button"
-            onClick={() => setMediaFilter('youtube')}
-            className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-              mediaFilter === 'youtube'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Video className="w-3.5 h-3.5" />
-            Video ({videoAll.length})
-          </button>
+
+          {/* Audio / Video Switch Toggle */}
+          <div className="inline-flex p-1 bg-slate-200/80 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setMediaFilter('audio')}
+              className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                mediaFilter === 'audio'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Music className="w-3.5 h-3.5" />
+              Audio ({audioAll.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMediaFilter('youtube')}
+              className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                mediaFilter === 'youtube'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Video className="w-3.5 h-3.5" />
+              Video ({videoAll.length})
+            </button>
+          </div>
         </div>
       </div>
 
@@ -221,7 +332,191 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
           {filteredEntries.map(({ entry, serialNum }) => {
             const isFullyCompleted = entry.updated && entry.verified;
             const qrImageUrl = entry.qr_image_path ? getQrImageUrl(entry.qr_image_path) : null;
-            const isEditingPage = editingPageId === entry.id;
+            const isEditingThis = editModeUnlocked && editingEntryId === entry.id;
+
+            if (isEditingThis) {
+              return (
+                <div
+                  key={entry.id}
+                  className="bg-amber-50/40 border-2 border-amber-300 rounded-xl p-5 shadow-xs space-y-4"
+                >
+                  <div className="flex items-center justify-between border-b border-amber-200/80 pb-3">
+                    <span className="text-sm font-bold text-slate-900">
+                      Editing Entry #{String(serialNum).padStart(2, '0')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingEntryId(null)}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-800"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Heading / Title
+                      </label>
+                      <input
+                        type="text"
+                        value={editHeading}
+                        onChange={(e) => setEditHeading(e.target.value)}
+                        placeholder="Heading / Title"
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Page No
+                      </label>
+                      <input
+                        type="text"
+                        value={editPageNo}
+                        onChange={(e) => setEditPageNo(e.target.value)}
+                        placeholder="e.g. 42"
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Original QR URL
+                      </label>
+                      <input
+                        type="text"
+                        value={editUrl}
+                        onChange={(e) => setEditUrl(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        QR Code Image (Upload/Replace)
+                      </label>
+                      <label className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {editNewQrFile
+                            ? editNewQrFile.name
+                            : entry.qr_image_path
+                            ? 'Replace existing QR image'
+                            : 'Upload QR image'}
+                        </span>
+                        <input
+                          type="file"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleEditQrFileChange(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Media Edit Section */}
+                  <div className="p-3.5 bg-white border border-slate-200 rounded-lg space-y-3">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditContentType('audio')}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border ${
+                          editContentType === 'audio'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        <Music className="w-3.5 h-3.5" />
+                        MP3 Audio
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setEditContentType('youtube')}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border ${
+                          editContentType === 'youtube'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        <Video className="w-3.5 h-3.5" />
+                        YouTube Video
+                      </button>
+                    </div>
+
+                    {editContentType === 'audio' ? (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100">
+                          <Upload className="w-3.5 h-3.5" />
+                          {entry.mp3_file_path || editNewMp3File ? 'Replace / Add MP3' : 'Upload MP3 File'}
+                          <input
+                            type="file"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) setEditNewMp3File(f);
+                            }}
+                          />
+                        </label>
+                        <span className="text-xs text-slate-600 break-all">
+                          {editNewMp3File
+                            ? `New file: ${editNewMp3File.name}`
+                            : entry.original_mp3_filename
+                            ? `Current: ${entry.original_mp3_filename}`
+                            : 'No MP3 uploaded yet'}
+                        </span>
+                      </div>
+                    ) : (
+                      <div>
+                        <input
+                          type="url"
+                          value={editYoutubeUrl}
+                          onChange={(e) => setEditYoutubeUrl(e.target.value)}
+                          placeholder="https://www.youtube.com/watch?v=..."
+                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={isSavingEdit}
+                      onClick={() => handleSaveCardEdit(entry)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      {isSavingEdit ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          Save Changes
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSavingEdit}
+                      onClick={() => setEditingEntryId(null)}
+                      className="px-4 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              );
+            }
 
             return (
               <div
@@ -262,58 +557,11 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                         {entry.heading || <span className="text-slate-400 italic">No Heading</span>}
                       </h3>
 
-                      {/* Inline Editable Page No Badge */}
-                      {isEditingPage ? (
-                        <div className="inline-flex items-center gap-1">
-                          <input
-                            type="text"
-                            autoFocus
-                            value={pageNoInput}
-                            onChange={(e) => setPageNoInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleSavePageNo(entry);
-                              } else if (e.key === 'Escape') {
-                                setEditingPageId(null);
-                              }
-                            }}
-                            onBlur={() => handleSavePageNo(entry)}
-                            placeholder="Page #"
-                            className="w-20 px-2 py-0.5 text-xs font-semibold text-slate-900 bg-white border border-slate-400 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900"
-                          />
-                          <button
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              handleSavePageNo(entry);
-                            }}
-                            className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
-                            title="Save Page No"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditPageNo(entry)}
-                          disabled={savingPageId === entry.id}
-                          title="Click to edit Page No"
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full border transition-colors cursor-pointer ${
-                            entry.page_no
-                              ? 'text-slate-700 bg-slate-100 border-slate-200 hover:bg-slate-200'
-                              : 'text-slate-500 bg-white border-dashed border-slate-300 hover:border-slate-500 hover:text-slate-700'
-                          }`}
-                        >
+                      {entry.page_no && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-full">
                           <BookOpen className="w-3 h-3 text-slate-500" />
-                          {savingPageId === entry.id
-                            ? 'Saving...'
-                            : entry.page_no
-                            ? `Page ${entry.page_no}`
-                            : '+ Add Page No'}
-                          <Pencil className="w-2.5 h-2.5 text-slate-400 ml-0.5" />
-                        </button>
+                          Page {entry.page_no}
+                        </span>
                       )}
 
                       {isFullyCompleted ? (
@@ -326,6 +574,18 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                           <Clock className="w-3 h-3" />
                           Pending
                         </span>
+                      )}
+
+                      {/* Edit Button - Visible ONLY when Edit Mode is unlocked */}
+                      {editModeUnlocked && (
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditCard(entry)}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-amber-800 bg-amber-100 border border-amber-300 rounded-full hover:bg-amber-200 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          Edit
+                        </button>
                       )}
                     </div>
 
