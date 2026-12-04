@@ -10,6 +10,7 @@ export interface QREntry {
   qr_image_path: string | null;
   existing_qr_url: string | null;
   heading: string | null;
+  page_no: string | null;
   content_type: 'audio' | 'youtube' | null;
   mp3_file_path: string | null;
   original_mp3_filename: string | null;

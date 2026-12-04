@@ -3,18 +3,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { extractQrUrlFromFile } from '@/utils/qrDecoder';
-import { Upload, ClipboardPaste, Music, Video, CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
+import { Upload, ClipboardPaste, Music, Video, CheckCircle2, AlertCircle, Loader2, X, Plus, ChevronUp } from 'lucide-react';
 
 interface AddQRFormProps {
   onEntryAdded: () => void;
 }
 
 export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
+  const [isOpen, setIsOpen] = useState(false);
+
   const [qrFile, setQrFile] = useState<File | null>(null);
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string | null>(null);
   const [existingQrUrl, setExistingQrUrl] = useState('');
   const [autoDetectedHint, setAutoDetectedHint] = useState(false);
   const [heading, setHeading] = useState('');
+  const [pageNo, setPageNo] = useState('');
   const [contentType, setContentType] = useState<'audio' | 'youtube'>('audio');
   const [mp3File, setMp3File] = useState<File | null>(null);
   const [youtubeUrl, setYoutubeUrl] = useState('');
@@ -48,6 +51,8 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
   };
 
   useEffect(() => {
+    if (!isOpen) return;
+
     const handlePaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -86,6 +91,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
     setExistingQrUrl('');
     setAutoDetectedHint(false);
     setHeading('');
+    setPageNo('');
     setContentType('audio');
     setMp3File(null);
     setYoutubeUrl('');
@@ -133,6 +139,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
         qr_image_path: qrStoragePath,
         existing_qr_url: existingQrUrl.trim() || null,
         heading: heading.trim() || null,
+        page_no: pageNo.trim() || null,
         content_type: hasAudio ? 'audio' : hasYoutube ? 'youtube' : null,
         mp3_file_path: hasAudio ? mp3StoragePath : null,
         original_mp3_filename: hasAudio ? originalMp3Filename : null,
@@ -153,13 +160,43 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
     }
   };
 
+  if (!isOpen) {
+    return (
+      <div className="flex justify-start">
+        <button
+          type="button"
+          onClick={() => {
+            setIsOpen(true);
+            setSuccessMsg(null);
+            setErrorMsg(null);
+          }}
+          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-xl shadow-xs hover:bg-slate-800 transition-colors cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          Add New QR Entry
+        </button>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl shadow-sm p-6 space-y-6">
-      <div className="border-b border-slate-100 pb-4">
-        <h2 className="text-lg font-semibold text-slate-900">Add QR Content Entry</h2>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Press <kbd className="px-1.5 py-0.5 text-xs font-semibold bg-slate-100 border border-slate-300 rounded">Ctrl + V</kbd> anywhere on this page to paste a copied QR image directly. All fields are optional.
-        </p>
+      <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">Add QR Content Entry</h2>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Press <kbd className="px-1.5 py-0.5 text-xs font-semibold bg-slate-100 border border-slate-300 rounded">Ctrl + V</kbd> to paste a QR image directly. All fields are optional.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsOpen(false)}
+          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors shrink-0"
+        >
+          <ChevronUp className="w-4 h-4" />
+          Hide Form
+        </button>
       </div>
 
       {errorMsg && (
@@ -261,25 +298,41 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
             />
           </div>
 
-          <div>
-            <label htmlFor="heading" className="block text-sm font-medium text-slate-700 mb-1.5">
-              3. Heading / Title
-            </label>
-            <input
-              id="heading"
-              type="text"
-              value={heading}
-              onChange={(e) => setHeading(e.target.value)}
-              placeholder="e.g., Chapter 4: Pronunciation Guide"
-              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="heading" className="block text-sm font-medium text-slate-700 mb-1.5">
+                3. Heading / Title
+              </label>
+              <input
+                id="heading"
+                type="text"
+                value={heading}
+                onChange={(e) => setHeading(e.target.value)}
+                placeholder="e.g., Chapter 4"
+                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="page-no" className="block text-sm font-medium text-slate-700 mb-1.5">
+                4. Page No
+              </label>
+              <input
+                id="page-no"
+                type="text"
+                value={pageNo}
+                onChange={(e) => setPageNo(e.target.value)}
+                placeholder="e.g., 42"
+                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent"
+              />
+            </div>
           </div>
         </div>
       </div>
 
       <div className="pt-2 border-t border-slate-100">
         <label className="block text-sm font-medium text-slate-700 mb-2">
-          4. Media Content (Optional)
+          5. Media Content (Optional)
         </label>
 
         <div className="grid grid-cols-2 gap-3 max-w-md mb-4">
@@ -360,7 +413,7 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
         )}
       </div>
 
-      <div className="pt-2">
+      <div className="pt-2 flex items-center gap-3">
         <button
           type="submit"
           disabled={isSubmitting}
@@ -374,6 +427,14 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
           ) : (
             'Save QR Entry'
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsOpen(false)}
+          className="px-4 py-2.5 text-sm font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors"
+        >
+          Cancel
         </button>
       </div>
     </form>

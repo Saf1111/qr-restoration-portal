@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase, QREntry } from '@/lib/supabase';
@@ -31,17 +31,89 @@ export default function HomePage() {
     );
   };
 
+  // Target targets: Total 90 (77 Voice + 13 Video)
+  const TARGET_TOTAL = 90;
+  const TARGET_VOICE = 77;
+  const TARGET_VIDEO = 13;
+
+  const uploadedTotal = entries.length;
+  const uploadedVoice = entries.filter((e) => e.content_type === 'audio').length;
+  const uploadedVideo = entries.filter((e) => e.content_type === 'youtube').length;
+
+  const updatedCount = entries.filter((e) => e.updated).length;
+  const verifiedCount = entries.filter((e) => e.verified).length;
+  const remainingToUpload = Math.max(0, TARGET_TOTAL - uploadedTotal);
+  const remainingToVerify = Math.max(0, TARGET_TOTAL - verifiedCount);
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-5xl mx-auto space-y-8">
+      <div className="max-w-5xl mx-auto space-y-6">
         <header>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Temporary QR Content Restoration Portal
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Collect printed book QR codes and media files for restoration on the original website.
+            Target: {TARGET_TOTAL} QR Codes ({TARGET_VOICE} Voice + {TARGET_VIDEO} Video)
           </p>
         </header>
+
+        {/* Top Progress Counter */}
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+            <span className="text-xs font-medium text-slate-500 block">Uploaded</span>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold text-slate-900">{uploadedTotal}</span>
+              <span className="text-xs font-medium text-slate-400">/ {TARGET_TOTAL}</span>
+            </div>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Left: {remainingToUpload}
+            </span>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+            <span className="text-xs font-medium text-slate-500 block">Voice (Audio)</span>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold text-indigo-600">{uploadedVoice}</span>
+              <span className="text-xs font-medium text-slate-400">/ {TARGET_VOICE}</span>
+            </div>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Left: {Math.max(0, TARGET_VOICE - uploadedVoice)}
+            </span>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+            <span className="text-xs font-medium text-slate-500 block">Video (YouTube)</span>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold text-rose-600">{uploadedVideo}</span>
+              <span className="text-xs font-medium text-slate-400">/ {TARGET_VIDEO}</span>
+            </div>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Left: {Math.max(0, TARGET_VIDEO - uploadedVideo)}
+            </span>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+            <span className="text-xs font-medium text-slate-500 block">Updated</span>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold text-amber-600">{updatedCount}</span>
+              <span className="text-xs font-medium text-slate-400">/ {TARGET_TOTAL}</span>
+            </div>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Pending: {Math.max(0, TARGET_TOTAL - updatedCount)}
+            </span>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+            <span className="text-xs font-medium text-slate-500 block">Verified</span>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-2xl font-bold text-emerald-600">{verifiedCount}</span>
+              <span className="text-xs font-medium text-slate-400">/ {TARGET_TOTAL}</span>
+            </div>
+            <span className="text-[11px] text-slate-500 mt-1 block">
+              Remaining: {remainingToVerify}
+            </span>
+          </div>
+        </section>
 
         <AddQRForm onEntryAdded={fetchEntries} />
 

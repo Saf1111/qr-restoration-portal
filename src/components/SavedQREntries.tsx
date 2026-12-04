@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { supabase, QREntry } from '@/lib/supabase';
-import { ExternalLink, Download, Music, Video, CheckCircle2, Clock } from 'lucide-react';
+import { ExternalLink, Download, Music, Video, CheckCircle2, Clock, BookOpen } from 'lucide-react';
 
 interface SavedQREntriesProps {
   entries: QREntry[];
@@ -13,6 +13,7 @@ interface SavedQREntriesProps {
 export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: SavedQREntriesProps) {
   const [updatingIds, setUpdatingIds] = useState<Record<string, boolean>>({});
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'audio' | 'youtube'>('all');
 
   const getQrImageUrl = (path: string) => {
     const { data } = supabase.storage.from('qr-images').getPublicUrl(path);
@@ -74,6 +75,15 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     }
   };
 
+  const audioCount = entries.filter((e) => e.content_type === 'audio').length;
+  const videoCount = entries.filter((e) => e.content_type === 'youtube').length;
+
+  const filteredEntries = entries.filter((entry) => {
+    if (mediaFilter === 'audio') return entry.content_type === 'audio';
+    if (mediaFilter === 'youtube') return entry.content_type === 'youtube';
+    return true;
+  });
+
   if (isLoading) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
@@ -84,24 +94,63 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
 
   return (
     <section className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
-            Saved QR Entries ({entries.length})
+            Saved QR Entries ({filteredEntries.length})
           </h2>
           <p className="text-sm text-slate-500">
-            Developer checklist: restore content, mark Updated, test live QR link, then mark Verified.
+            Switch between Audio and Video items using the toggle below.
           </p>
+        </div>
+
+        {/* Audio / Video Switch Toggle */}
+        <div className="inline-flex p-1 bg-slate-200/80 rounded-xl self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setMediaFilter('all')}
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+              mediaFilter === 'all'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            All ({entries.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMediaFilter('audio')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+              mediaFilter === 'audio'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Music className="w-3.5 h-3.5" />
+            Audio ({audioCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMediaFilter('youtube')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+              mediaFilter === 'youtube'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Video className="w-3.5 h-3.5" />
+            Video ({videoCount})
+          </button>
         </div>
       </div>
 
-      {entries.length === 0 ? (
+      {filteredEntries.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-          No QR entries added yet. Use the form above to add the first QR code.
+          No entries found in this view.
         </div>
       ) : (
         <div className="space-y-4">
-          {entries.map((entry, index) => {
+          {filteredEntries.map((entry, index) => {
             const isFullyCompleted = entry.updated && entry.verified;
             const qrImageUrl = entry.qr_image_path ? getQrImageUrl(entry.qr_image_path) : null;
 
@@ -115,7 +164,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                 <div className="flex flex-col lg:flex-row lg:items-center gap-5">
                   <div className="shrink-0 flex items-center gap-3">
                     <span className="text-xs font-mono font-semibold text-slate-400 w-7">
-                      #{String(entries.length - index).padStart(2, '0')}
+                      #{String(filteredEntries.length - index).padStart(2, '0')}
                     </span>
                     {qrImageUrl ? (
                       <a
@@ -143,6 +192,14 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                       <h3 className="text-base font-semibold text-slate-900 break-words">
                         {entry.heading || <span className="text-slate-400 italic">No Heading</span>}
                       </h3>
+
+                      {entry.page_no && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-full">
+                          <BookOpen className="w-3 h-3 text-slate-500" />
+                          Page {entry.page_no}
+                        </span>
+                      )}
+
                       {isFullyCompleted ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-emerald-700 bg-emerald-100 rounded-full">
                           <CheckCircle2 className="w-3 h-3" />
