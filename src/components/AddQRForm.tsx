@@ -123,11 +123,14 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
       let originalMp3Filename: string | null = null;
 
       if (contentType === 'audio' && mp3File) {
-        originalMp3Filename = mp3File.name;
-        mp3StoragePath = `${uniquePrefix}/${mp3File.name}`;
+        const normalizedName = mp3File.name
+          .replace(/\.mp3\.mpeg$/i, '.mp3')
+          .replace(/\.mpeg$/i, '.mp3');
+        originalMp3Filename = normalizedName;
+        mp3StoragePath = `${uniquePrefix}/${normalizedName}`;
         const { error: mp3UploadError } = await supabase.storage
           .from('qr-audio')
-          .upload(mp3StoragePath, mp3File, { contentType: mp3File.type || 'audio/mpeg' });
+          .upload(mp3StoragePath, mp3File, { contentType: 'audio/mpeg' });
 
         if (mp3UploadError) throw new Error(`MP3 upload failed: ${mp3UploadError.message}`);
       }
@@ -440,3 +443,4 @@ export default function AddQRForm({ onEntryAdded }: AddQRFormProps) {
     </form>
   );
 }
+
