@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { supabase, QREntry } from '@/lib/supabase';
-import { ExternalLink, Download, Music, Video, CheckCircle2, Clock, BookOpen } from 'lucide-react';
+import { ExternalLink, Download, Music, Video, CheckCircle2, Clock, BookOpen, Search, X, Pencil, Check } from 'lucide-react';
 
 interface SavedQREntriesProps {
   entries: QREntry[];
@@ -14,6 +14,12 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
   const [updatingIds, setUpdatingIds] = useState<Record<string, boolean>>({});
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [mediaFilter, setMediaFilter] = useState<'audio' | 'youtube'>('audio');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Inline Page No editing states
+  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [pageNoInput, setPageNoInput] = useState('');
+  const [savingPageId, setSavingPageId] = useState<string | null>(null);
 
   const getQrImageUrl = (path: string) => {
     const { data } = supabase.storage.from('qr-images').getPublicUrl(path);
@@ -49,6 +55,34 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     setUpdatingIds((prev) => ({ ...prev, [lockKey]: false }));
   };
 
+  const handleStartEditPageNo = (entry: QREntry) => {
+    setEditingPageId(entry.id);
+    setPageNoInput(entry.page_no || '');
+  };
+
+  const handleSavePageNo = async (entry: QREntry) => {
+    const trimmed = pageNoInput.trim();
+    const newValue = trimmed === '' ? null : trimmed;
+
+    setEditingPageId(null);
+    if (newValue === (entry.page_no || null)) return;
+
+    setSavingPageId(entry.id);
+    const optimisticEntry: QREntry = { ...entry, page_no: newValue };
+    onStatusUpdated(optimisticEntry);
+
+    const { error } = await supabase
+      .from('qr_entries')
+      .update({ page_no: newValue })
+      .eq('id', entry.id);
+
+    if (error) {
+      onStatusUpdated(entry);
+      alert(`Failed to update Page No: ${error.message}`);
+    }
+    setSavingPageId(null);
+  };
+
   const handleDownloadMp3 = async (entry: QREntry) => {
     if (!entry.mp3_file_path || !entry.original_mp3_filename) return;
     setDownloadingId(entry.id);
@@ -75,10 +109,35 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     }
   };
 
-  const audioEntries = entries.filter((e) => e.content_type === 'audio');
-  const videoEntries = entries.filter((e) => e.content_type !== 'audio');
+  // Assign stable serial numbers within each category (oldest = #01, newest = #N)
+  const audioAll = entries.filter((e) => e.content_type === 'audio');
+  const videoAll = entries.filter((e) => e.content_type !== 'audio');
 
-  const filteredEntries = mediaFilter === 'audio' ? audioEntries : videoEntries;
+  const audioWithSerial = audioAll.map((entry, idx) => ({
+    entry,
+    serialNum: audioAll.length - idx,
+  }));
+
+  const videoWithSerial = videoAll.map((entry, idx) => ({
+    entry,
+    serialNum: videoAll.length - idx,
+  }));
+
+  const activeCategoryList = mediaFilter === 'audio' ? audioWithSerial : videoWithSerial;
+
+  const normalizedQuery = searchQuery.trim().toLowerCase().replace(/^#/, '');
+  const filteredEntries = activeCategoryList.filter(({ entry, serialNum }) => {
+    if (!normalizedQuery) return true;
+    const serialStr = String(serialNum);
+    const paddedSerial = serialStr.padStart(2, '0');
+    return (
+      serialStr === normalizedQuery ||
+      paddedSerial.includes(normalizedQuery) ||
+      (entry.heading && entry.heading.toLowerCase().includes(normalizedQuery)) ||
+      (entry.page_no && entry.page_no.toLowerCase().includes(normalizedQuery)) ||
+      (entry.existing_qr_url && entry.existing_qr_url.toLowerCase().includes(normalizedQuery))
+    );
+  });
 
   if (isLoading) {
     return (
@@ -90,13 +149,35 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Search Box */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search by Serial No (e.g. 05 or #5), Page No, Title, or URL..."
+          className="w-full pl-10 pr-9 py-2.5 text-sm bg-white border border-slate-200 rounded-xl shadow-xs focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            title="Clear search"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
             {mediaFilter === 'audio' ? 'Voice (Audio)' : 'Video'} Entries ({filteredEntries.length})
           </h2>
           <p className="text-sm text-slate-500">
-            Switch between Audio and Video items using the toggle.
+            Click on <span className="font-medium text-slate-700">Page No</span> badge on any card to add or edit page number.
           </p>
         </div>
 
@@ -112,7 +193,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
             }`}
           >
             <Music className="w-3.5 h-3.5" />
-            Audio ({audioEntries.length})
+            Audio ({audioAll.length})
           </button>
           <button
             type="button"
@@ -124,20 +205,23 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
             }`}
           >
             <Video className="w-3.5 h-3.5" />
-            Video ({videoEntries.length})
+            Video ({videoAll.length})
           </button>
         </div>
       </div>
 
       {filteredEntries.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-          No {mediaFilter === 'audio' ? 'Audio' : 'Video'} entries added yet.
+          {searchQuery
+            ? `No matching entries found for "${searchQuery}" in ${mediaFilter === 'audio' ? 'Audio' : 'Video'}.`
+            : `No ${mediaFilter === 'audio' ? 'Audio' : 'Video'} entries added yet.`}
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredEntries.map((entry, index) => {
+          {filteredEntries.map(({ entry, serialNum }) => {
             const isFullyCompleted = entry.updated && entry.verified;
             const qrImageUrl = entry.qr_image_path ? getQrImageUrl(entry.qr_image_path) : null;
+            const isEditingPage = editingPageId === entry.id;
 
             return (
               <div
@@ -148,8 +232,8 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
               >
                 <div className="flex flex-col lg:flex-row lg:items-center gap-5">
                   <div className="shrink-0 flex items-center gap-3">
-                    <span className="text-xs font-mono font-semibold text-slate-400 w-7">
-                      #{String(filteredEntries.length - index).padStart(2, '0')}
+                    <span className="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded">
+                      #{String(serialNum).padStart(2, '0')}
                     </span>
                     {qrImageUrl ? (
                       <a
@@ -178,11 +262,58 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                         {entry.heading || <span className="text-slate-400 italic">No Heading</span>}
                       </h3>
 
-                      {entry.page_no && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-full">
+                      {/* Inline Editable Page No Badge */}
+                      {isEditingPage ? (
+                        <div className="inline-flex items-center gap-1">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={pageNoInput}
+                            onChange={(e) => setPageNoInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSavePageNo(entry);
+                              } else if (e.key === 'Escape') {
+                                setEditingPageId(null);
+                              }
+                            }}
+                            onBlur={() => handleSavePageNo(entry)}
+                            placeholder="Page #"
+                            className="w-20 px-2 py-0.5 text-xs font-semibold text-slate-900 bg-white border border-slate-400 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900"
+                          />
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleSavePageNo(entry);
+                            }}
+                            className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
+                            title="Save Page No"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditPageNo(entry)}
+                          disabled={savingPageId === entry.id}
+                          title="Click to edit Page No"
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full border transition-colors cursor-pointer ${
+                            entry.page_no
+                              ? 'text-slate-700 bg-slate-100 border-slate-200 hover:bg-slate-200'
+                              : 'text-slate-500 bg-white border-dashed border-slate-300 hover:border-slate-500 hover:text-slate-700'
+                          }`}
+                        >
                           <BookOpen className="w-3 h-3 text-slate-500" />
-                          Page {entry.page_no}
-                        </span>
+                          {savingPageId === entry.id
+                            ? 'Saving...'
+                            : entry.page_no
+                            ? `Page ${entry.page_no}`
+                            : '+ Add Page No'}
+                          <Pencil className="w-2.5 h-2.5 text-slate-400 ml-0.5" />
+                        </button>
                       )}
 
                       {isFullyCompleted ? (
