@@ -38,7 +38,7 @@ export default function HomePage() {
 
   const uploadedTotal = entries.length;
   const uploadedVoice = entries.filter((e) => e.content_type === 'audio').length;
-  const uploadedVideo = entries.filter((e) => e.content_type === 'youtube').length;
+  const uploadedVideo = entries.filter((e) => e.content_type !== 'audio').length;
 
   const updatedCount = entries.filter((e) => e.updated).length;
   const verifiedCount = entries.filter((e) => e.verified).length;
@@ -126,3 +126,4 @@ export default function HomePage() {
     </main>
   );
 }
+

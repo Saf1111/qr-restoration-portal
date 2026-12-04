@@ -13,7 +13,7 @@ interface SavedQREntriesProps {
 export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: SavedQREntriesProps) {
   const [updatingIds, setUpdatingIds] = useState<Record<string, boolean>>({});
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [mediaFilter, setMediaFilter] = useState<'all' | 'audio' | 'youtube'>('all');
+  const [mediaFilter, setMediaFilter] = useState<'audio' | 'youtube'>('audio');
 
   const getQrImageUrl = (path: string) => {
     const { data } = supabase.storage.from('qr-images').getPublicUrl(path);
@@ -75,14 +75,10 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
     }
   };
 
-  const audioCount = entries.filter((e) => e.content_type === 'audio').length;
-  const videoCount = entries.filter((e) => e.content_type === 'youtube').length;
+  const audioEntries = entries.filter((e) => e.content_type === 'audio');
+  const videoEntries = entries.filter((e) => e.content_type !== 'audio');
 
-  const filteredEntries = entries.filter((entry) => {
-    if (mediaFilter === 'audio') return entry.content_type === 'audio';
-    if (mediaFilter === 'youtube') return entry.content_type === 'youtube';
-    return true;
-  });
+  const filteredEntries = mediaFilter === 'audio' ? audioEntries : videoEntries;
 
   if (isLoading) {
     return (
@@ -97,10 +93,10 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
-            Saved QR Entries ({filteredEntries.length})
+            {mediaFilter === 'audio' ? 'Voice (Audio)' : 'Video'} Entries ({filteredEntries.length})
           </h2>
           <p className="text-sm text-slate-500">
-            Switch between Audio and Video items using the toggle below.
+            Switch between Audio and Video items using the toggle.
           </p>
         </div>
 
@@ -108,45 +104,34 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
         <div className="inline-flex p-1 bg-slate-200/80 rounded-xl self-start sm:self-auto">
           <button
             type="button"
-            onClick={() => setMediaFilter('all')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-              mediaFilter === 'all'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            All ({entries.length})
-          </button>
-          <button
-            type="button"
             onClick={() => setMediaFilter('audio')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
               mediaFilter === 'audio'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Music className="w-3.5 h-3.5" />
-            Audio ({audioCount})
+            Audio ({audioEntries.length})
           </button>
           <button
             type="button"
             onClick={() => setMediaFilter('youtube')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
               mediaFilter === 'youtube'
                 ? 'bg-white text-slate-900 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Video className="w-3.5 h-3.5" />
-            Video ({videoCount})
+            Video ({videoEntries.length})
           </button>
         </div>
       </div>
 
       {filteredEntries.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-          No entries found in this view.
+          No {mediaFilter === 'audio' ? 'Audio' : 'Video'} entries added yet.
         </div>
       ) : (
         <div className="space-y-4">
@@ -257,7 +242,7 @@ export default function SavedQREntries({ entries, isLoading, onStatusUpdated }: 
                             className="w-full h-9"
                           />
                         </div>
-                      ) : entry.content_type === 'youtube' && entry.youtube_url ? (
+                      ) : entry.youtube_url ? (
                         <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700 break-all">
                             <Video className="w-4 h-4 text-red-600 shrink-0" />
