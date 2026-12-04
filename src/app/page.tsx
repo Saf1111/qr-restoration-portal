@@ -15,7 +15,7 @@ export default function HomePage() {
     const { data, error } = await supabase
       .from('qr_entries')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('updated_at', { ascending: false });
 
     if (!error && data) {
       setEntries(data as QREntry[]);

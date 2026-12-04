@@ -216,6 +216,7 @@ export default function SavedQREntries({
         mp3_file_path: finalContentType === 'audio' ? updatedMp3Path : null,
         original_mp3_filename: finalContentType === 'audio' ? updatedMp3Name : null,
         youtube_url: finalContentType === 'youtube' ? editYoutubeUrl.trim() || null : null,
+        updated_at: new Date().toISOString(),
       };
 
       const { error: dbErr } = await supabase
