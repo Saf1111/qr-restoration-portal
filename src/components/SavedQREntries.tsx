@@ -661,7 +661,7 @@ export default function SavedQREntries({
                   entry.has_error
                     ? 'border-red-300 bg-red-50/30'
                     : isFullyCompleted
-                    ? 'border-emerald-300 bg-emerald-50/20'
+                    ? 'border-emerald-300 bg-green-50'
                     : 'border-slate-200'
                 }`}
               >
